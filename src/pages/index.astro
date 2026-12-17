@@ -83,6 +83,7 @@ const base = import.meta.env.BASE_URL;
                 <stop offset="1" stop-color="#16242c" />
               </linearGradient>
             </defs>
+            <path id="frame-band" fill="#2a3a42" fill-rule="evenodd" stroke="#8fe6ff" stroke-opacity="0.5" vector-effect="non-scaling-stroke" stroke-width="1"></path>
             <path id="plate" fill="url(#acrylic)" stroke="#8fe6ff" stroke-opacity="0.7" vector-effect="non-scaling-stroke" stroke-width="1.5"></path>
             <g class="pieces" id="pieces-g"></g>
             <g id="fragile-g" pointer-events="none"></g>
@@ -133,7 +134,7 @@ const base = import.meta.env.BASE_URL;
             <span class="text-[11px] uppercase tracking-widest text-dim">Forma de la plancha</span>
             <button type="button" class="help" aria-label="Ayuda: Forma de la plancha" aria-describedby="shape-help">?</button>
             <span role="tooltip" id="shape-help" class="tip">
-              Contorno de la plancha dentro del ancho y el alto. El círculo se convierte en óvalo si no son iguales. El contorno es el marco, y se corta el último.
+              Contorno de la plancha dentro del ancho y el alto. El círculo se convierte en óvalo si no son iguales. El marco que rodea esta forma se ajusta en «Ancho del marco»; el contorno y el marco se cortan los últimos.
             </span>
           </legend>
           <div class="grid grid-cols-2 gap-1 rounded-md border border-line p-1 sm:grid-cols-4 lg:grid-cols-2" id="shape-group">
@@ -273,9 +274,19 @@ const base = import.meta.env.BASE_URL;
             help="Material más fino que aguanta tu plancha sin partirse (en acrílico de 3 mm, unos 2 mm). Las pestañas lo respetan, y las zonas que quedan más finas se marcan en rojo. 0 = no comprobar."
           />
           <label class="flex cursor-pointer items-center justify-between gap-3">
-            <span class="text-dim">Incluir marco exterior</span>
+            <span class="text-dim">Incluir contorno y marco</span>
             <input id="frame" type="checkbox" checked class="size-4 accent-[#ff6a2b]" />
           </label>
+          <Slider
+            id="frameWidth"
+            label="Ancho del marco"
+            min={0}
+            max={40}
+            step={1}
+            value={10}
+            unit="mm"
+            help="Borde que rodea el puzzle y lo mantiene unido al cortarlo: las piezas quedan encajadas dentro. Se suma al ancho y al alto, y su borde exterior se corta el último. 0 = sin marco, solo el contorno."
+          />
           <label class="flex items-center justify-between gap-3">
             <span class="text-dim">Grosor de línea (mm)</span>
             <input id="stroke" type="number" min="0.001" max="1" step="0.01" value="0.1" class="w-24 rounded border border-line bg-bed px-2 py-1 text-right focus:border-glass focus:outline-none" />
@@ -296,7 +307,7 @@ const base = import.meta.env.BASE_URL;
     <script>
       import opentype from 'opentype.js';
       import fontUrl from '@fontsource/chakra-petch/files/chakra-petch-latin-700-normal.woff?url';
-      import { shatter, toSvg, pathD, type ShatterParams, type TabStyle } from '../lib/shatter';
+      import { shatter, toSvg, pathD, frameOutline, type ShatterParams, type TabStyle } from '../lib/shatter';
       import { textRings } from '../lib/text';
       import type { SheetShape } from '../lib/shapes';
 
@@ -308,7 +319,7 @@ const base = import.meta.env.BASE_URL;
       const MAX_EXTRA = 3;
       let selected = 0; // 0 = main impact, k = state.extra[k - 1]
 
-      const ids = ['pieces', 'width', 'height', 'concentration', 'sliver', 'core', 'coreSplit', 'chaos', 'ringBreak', 'waviness', 'contrast', 'tab', 'tabWidth', 'tabWidthVariation', 'tabDensity', 'textSize', 'textX', 'textY', 'kerf', 'minWidth', 'corner'] as const;
+      const ids = ['pieces', 'width', 'height', 'concentration', 'sliver', 'core', 'coreSplit', 'chaos', 'ringBreak', 'waviness', 'contrast', 'tab', 'tabWidth', 'tabWidthVariation', 'tabDensity', 'textSize', 'textX', 'textY', 'kerf', 'minWidth', 'corner', 'frameWidth'] as const;
       // Links made before a parameter existed must keep producing the same puzzle.
       const legacyDefaults: Partial<Record<(typeof ids)[number], string>> = {
         sliver: '0',
@@ -386,6 +397,10 @@ const base = import.meta.env.BASE_URL;
       }
 
       // ---- generation ---------------------------------------------------------
+      /** Frame width in mm, 0 when the outline is left out of the export. */
+      function frameWidth(): number {
+        return $<HTMLInputElement>('#frame').checked ? Math.max(0, Number(inputs.frameWidth.value) || 0) : 0;
+      }
       function params(): ShatterParams {
         const width = Number(inputs.width.value);
         const height = Number(inputs.height.value);
@@ -443,12 +458,19 @@ const base = import.meta.env.BASE_URL;
         current = { p, r };
         const { width: W, height: H } = p;
 
-        sheet.setAttribute('viewBox', `${-W * 0.01} ${-H * 0.01} ${W * 1.02} ${H * 1.02}`);
-        sheet.style.aspectRatio = `${W} / ${H}`;
-        sheet.style.width = W >= H ? '100%' : 'auto';
-        sheet.style.height = W >= H ? 'auto' : '100%';
+        const fw = frameWidth();
+        const outer = fw > 0 ? frameOutline(p, r, fw) : [];
+        const bx0 = Math.min(0, ...outer.map((q) => q[0]));
+        const by0 = Math.min(0, ...outer.map((q) => q[1]));
+        const BW = Math.max(W, ...outer.map((q) => q[0])) - bx0;
+        const BH = Math.max(H, ...outer.map((q) => q[1])) - by0;
+        sheet.setAttribute('viewBox', `${bx0 - BW * 0.01} ${by0 - BH * 0.01} ${BW * 1.02} ${BH * 1.02}`);
+        sheet.style.aspectRatio = `${BW} / ${BH}`;
+        sheet.style.width = BW >= BH ? '100%' : 'auto';
+        sheet.style.height = BW >= BH ? 'auto' : '100%';
         const outlineD = pathD(r.outline, true);
         plate.setAttribute('d', outlineD);
+        $('#frame-band').setAttribute('d', fw > 0 ? pathD(outer, true) + outlineD : '');
 
         const fragile = new Set(r.fragile.map((f) => f.piece));
         piecesG.innerHTML = r.pieces
@@ -472,11 +494,11 @@ const base = import.meta.env.BASE_URL;
 
         // Loupe content: every cut plus the frame, stroked at the real kerf width (in mm).
         const kerf = p.kerf ?? 0;
-        loupeCuts.setAttribute('d', r.cuts.map((pl) => pathD(pl)).join('') + outlineD);
+        loupeCuts.setAttribute('d', r.cuts.map((pl) => pathD(pl)).join('') + outlineD + (fw > 0 ? pathD(outer, true) : ''));
         loupeCuts.setAttribute('stroke-width', String(kerf > 0 ? kerf : 1));
         if (kerf > 0) loupeCuts.removeAttribute('vector-effect');
         else loupeCuts.setAttribute('vector-effect', 'non-scaling-stroke');
-        loupePlate.setAttribute('d', outlineD);
+        loupePlate.setAttribute('d', fw > 0 ? pathD(outer, true) : outlineD);
         $('#loupe-label').textContent = kerf > 0 ? `×${LOUPE_ZOOM} · kerf ${kerf} mm` : `×${LOUPE_ZOOM} · sin kerf`;
 
         const [ix, iy] = p.impact;
@@ -505,10 +527,11 @@ const base = import.meta.env.BASE_URL;
             ? String(r.pieces.length)
             : `${r.pieces.length}<span class="ml-1 text-xs font-medium text-laser" title="Piezas demasiado pequeñas para este tamaño">/ ${asked}</span>`;
         $('#stat-tabs').textContent = String(r.tabCount);
-        $('#stat-length').textContent = `${(r.cutLength / 1000).toFixed(2)} m`;
+        const frameLength = outer.reduce((sum, q, i) => sum + Math.hypot(q[0] - outer[(i + 1) % outer.length][0], q[1] - outer[(i + 1) % outer.length][1]), 0);
+        $('#stat-length').textContent = `${((r.cutLength + frameLength) / 1000).toFixed(2)} m`;
         const avg = Math.sqrt((W * H) / r.pieces.length);
         $('#stat-avg').textContent = `≈${avg.toFixed(0)} mm`;
-        $('#dims').textContent = `${W} × ${H} mm`;
+        $('#dims').textContent = fw > 0 ? `${W} × ${H} mm · con marco ${+BW.toFixed(1)} × ${+BH.toFixed(1)} mm` : `${W} × ${H} mm`;
         const [sx, sy] = selected === 0 ? p.impact : p.extraImpacts![selected - 1].at;
         $('#coords').textContent = `impacto ${selected === 0 ? '' : `${selected + 1} `}${sx.toFixed(0)}, ${sy.toFixed(0)} mm`;
         $('#seed-out').textContent = `#${state.seed}`;
@@ -541,6 +564,7 @@ const base = import.meta.env.BASE_URL;
         });
       }
       textInput.addEventListener('input', schedule);
+      $('#frame').addEventListener('change', schedule);
       document.querySelectorAll<HTMLInputElement>('input[name="sheetShape"]').forEach((el) =>
         el.addEventListener('change', () => {
           state.shape = el.value as SheetShape;
@@ -740,7 +764,7 @@ const base = import.meta.env.BASE_URL;
         if (!current) return;
         const strokeWidth = Math.max(0.001, Number($<HTMLInputElement>('#stroke').value) || 0.1);
         const frame = $<HTMLInputElement>('#frame').checked;
-        const svg = toSvg(current.p, current.r, { strokeWidth, frame });
+        const svg = toSvg(current.p, current.r, { strokeWidth, frame, frameWidth: frameWidth() });
         const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
         const a = document.createElement('a');
         a.href = url;

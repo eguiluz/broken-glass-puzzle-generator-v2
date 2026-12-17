@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { shatter, toSvg, type ShatterParams, type TabStyle } from '../src/lib/shatter';
+import { frameOutline, shatter, toSvg, type ShatterParams, type TabStyle } from '../src/lib/shatter';
 import { textRings } from '../src/lib/text';
 import type { SheetShape } from '../src/lib/shapes';
 import { DEFAULTS, LEGACY, areaOf, distanceToRings, inInk, loadFont, looseEnds, overlappingCuts, selfIntersecting } from './helpers';
@@ -216,5 +216,35 @@ describe('SVG export', () => {
 
   it('leaves the frame out when asked', () => {
     expect(svgOf(DEFAULTS, false)).not.toContain('<rect');
+  });
+});
+
+describe('frame', () => {
+  const shapes: SheetShape[] = ['rect', 'rounded', 'circle', 'heart'];
+  it.each(shapes)('%s: the outer edge is a clean ring around the whole puzzle, never thinner than asked', (shape) => {
+    const p: ShatterParams = { ...DEFAULTS, width: 240, height: 200, shape, cornerRadius: 30 };
+    const r = shatter(p);
+    const fw = 12;
+    const outer = frameOutline(p, r, fw);
+    expect(selfIntersecting([outer])).toBe(0);
+    for (const q of r.outline) {
+      expect(inInk(q, [outer])).toBe(true);
+      expect(distanceToRings(q, [outer])).toBeGreaterThan(fw - 0.05);
+    }
+  });
+
+  it('exports the cuts, then the inner edge, then the outer edge last', () => {
+    const p: ShatterParams = { ...DEFAULTS, shape: 'heart' };
+    const svg = toSvg(p, shatter(p), { strokeWidth: 0.1, frame: true, frameWidth: 10 });
+    const inner = svg.indexOf('Borde interior');
+    const outer = svg.indexOf('Borde exterior');
+    expect(inner).toBeGreaterThan(svg.indexOf('<path'));
+    expect(outer).toBeGreaterThan(inner);
+    expect(svg.slice(outer).match(/<path/g)).toHaveLength(1);
+    expect(svg).toMatch(/width="320(\.\d+)?mm"/);
+  });
+
+  it('leaves the SVG untouched without a frame width', () => {
+    expect(toSvg(DEFAULTS, shatter(DEFAULTS), { strokeWidth: 0.1, frame: true, frameWidth: 0 })).toBe(svgOf(DEFAULTS, true));
   });
 });
