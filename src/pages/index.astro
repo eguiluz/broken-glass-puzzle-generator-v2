@@ -236,14 +236,19 @@ const base = import.meta.env.BASE_URL;
           </div>
         </fieldset>
 
-        <div class="flex items-center justify-between gap-3 border-t border-line pt-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
           <div>
             <span class="text-[11px] uppercase tracking-widest text-dim">Semilla</span>
             <p id="seed-out" class="font-display text-lg font-bold">–</p>
           </div>
-          <button id="reshatter" class="rounded-md border border-glass/40 px-4 py-2 font-display font-bold text-glass transition hover:border-glass hover:bg-glass/10 active:scale-95">
-            ↻ Romper de nuevo
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button id="reshatter" title="Misma configuración, otra semilla" class="rounded-md border border-glass/40 px-4 py-2 font-display font-bold text-glass transition hover:border-glass hover:bg-glass/10 active:scale-95">
+              ↻ Romper de nuevo
+            </button>
+            <button id="randomize" title="Sortea el aspecto de la rotura y las pestañas; mantiene piezas, medidas, forma, texto, kerf y grosor mínimo" class="rounded-md border border-laser/50 px-4 py-2 font-display font-bold text-laser transition hover:border-laser hover:bg-laser/10 active:scale-95">
+              ⚄ Aleatorio
+            </button>
+          </div>
         </div>
 
         <div class="flex flex-col gap-3 border-t border-line pt-4">
@@ -549,6 +554,41 @@ const base = import.meta.env.BASE_URL;
           schedule();
         }),
       );
+      // Randomize the look of the breakage (not piece count, size, shape, text or laser
+      // settings), within ranges that tend to look good rather than each slider's extremes.
+      $('#randomize').addEventListener('click', () => {
+        const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
+        const set = (id: (typeof ids)[number], v: number) => {
+          const el = inputs[id];
+          const step = Number(el.step) || 1;
+          el.value = String(Math.round(v / step) * step);
+          syncSlider(el);
+        };
+        set('concentration', rand(50, 95));
+        set('sliver', rand(30, 90));
+        set('core', Math.random() < 0.8 ? rand(15, 40) : 0);
+        set('coreSplit', 1 + Math.floor(Math.random() * 4));
+        set('chaos', rand(20, 80));
+        set('ringBreak', rand(10, 60));
+        set('waviness', rand(20, 80));
+        set('contrast', rand(20, 70));
+        set('tab', rand(4, 7));
+        set('tabWidth', rand(70, 140));
+        set('tabWidthVariation', rand(0, 70));
+        set('tabDensity', rand(30, 60));
+        const styleNames: TabStyle[] = ['mixed', 'dovetail', 'arrow', 'barb'];
+        state.style = styleNames[Math.floor(Math.random() * styleNames.length)];
+        $<HTMLInputElement>(`input[name="tabStyle"][value="${state.style}"]`).checked = true;
+        state.impact = [rand(0.25, 0.75), rand(0.3, 0.75)];
+        // Now and then a second, weaker blow somewhere else.
+        state.extra =
+          Math.random() < 0.3
+            ? [{ at: [rand(0.15, 0.85), rand(0.15, 0.85)] as [number, number], s: rand(0.3, 0.6) }]
+            : [];
+        selected = 0;
+        state.seed = Math.floor(Math.random() * 1e6);
+        schedule();
+      });
       $('#reshatter').addEventListener('click', () => {
         state.seed = Math.floor(Math.random() * 1e6);
         schedule();
