@@ -1,5 +1,5 @@
 import { Delaunay } from 'd3-delaunay';
-import { sheetOutline, type SheetShape } from './shapes';
+import { offsetOutline, sheetOutline, type SheetShape } from './shapes';
 
 export type Pt = [number, number];
 // 'mixed-classic' is the original dovetail/arrow mix, kept so older links reproduce exactly.
@@ -1847,22 +1847,60 @@ const f = (n: number) => +n.toFixed(3);
 const pathD = (pl: Pt[], close = false) =>
   'M' + pl.map(([x, y]) => `${f(x)} ${f(y)}`).join('L') + (close ? 'Z' : '');
 
+/**
+ * Outer edge of a frame `width` mm wide around the sheet: a rectangle for a rectangular
+ * sheet, otherwise the outline pushed outwards (so the frame keeps the sheet's shape).
+ */
+export function frameOutline(p: ShatterParams, r: ShatterResult, width: number): Pt[] {
+  if ((p.shape ?? 'rect') === 'rect')
+    return [
+      [-width, -width],
+      [p.width + width, -width],
+      [p.width + width, p.height + width],
+      [-width, p.height + width],
+    ];
+  return offsetOutline(r.outline, width);
+}
+
 export function toSvg(
   p: ShatterParams,
   r: ShatterResult,
-  opts: { strokeWidth: number; frame: boolean },
+  opts: { strokeWidth: number; frame: boolean; frameWidth?: number },
 ): string {
   const { width: W, height: H } = p;
   const lines = r.cuts.map((pl) => `  <path d="${pathD(pl)}"/>`);
-  // The frame goes last: laser software usually cuts in file order, and cutting the
+  const fw = opts.frame ? Math.max(0, opts.frameWidth ?? 0) : 0;
+  // The outline goes last: laser software usually cuts in file order, and cutting the
   // outline first would free the sheet and let pieces shift while the rest is cut.
   if (opts.frame) {
-    lines.push('  <!-- Marco exterior: se corta el último -->');
+    lines.push(fw > 0 ? '  <!-- Borde interior del marco (contorno del puzzle) -->' : '  <!-- Marco exterior: se corta el último -->');
     lines.push(
       (p.shape ?? 'rect') === 'rect'
         ? `  <rect x="0" y="0" width="${f(W)}" height="${f(H)}"/>`
         : `  <path d="${pathD(r.outline, true)}"/>`,
     );
+  }
+  if (fw > 0) {
+    const outer = frameOutline(p, r, fw);
+    lines.push(`  <!-- Borde exterior del marco (${f(fw)} mm): se corta el último -->`);
+    lines.push(
+      (p.shape ?? 'rect') === 'rect'
+        ? `  <rect x="${f(-fw)}" y="${f(-fw)}" width="${f(W + 2 * fw)}" height="${f(H + 2 * fw)}"/>`
+        : `  <path d="${pathD(outer, true)}"/>`,
+    );
+    // Shift everything so the drawing starts at 0,0 like before.
+    const xs = outer.map((q) => q[0]);
+    const ys = outer.map((q) => q[1]);
+    const x0 = Math.min(0, ...xs), y0 = Math.min(0, ...ys);
+    const TW = Math.max(W, ...xs) - x0, TH = Math.max(H, ...ys) - y0;
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<!-- Broken glass puzzle · ${r.pieces.length} pieces · ${W}×${H} mm · frame ${f(fw)} mm · seed ${p.seed} -->
+<svg xmlns="http://www.w3.org/2000/svg" width="${f(TW)}mm" height="${f(TH)}mm" viewBox="${f(x0)} ${f(y0)} ${f(TW)} ${f(TH)}">
+<g fill="none" stroke="#000000" stroke-width="${opts.strokeWidth}" stroke-linejoin="round" stroke-linecap="round">
+${lines.join('\n')}
+</g>
+</svg>
+`;
   }
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!-- Broken glass puzzle · ${r.pieces.length} pieces · ${W}×${H} mm · seed ${p.seed} -->
